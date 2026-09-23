@@ -4,4 +4,4 @@
 
 ## [2. CI/CD 파이프라인](https://github.com/100-hours-a-week/KTB4-15th-wiki/wiki/%5BV1%5D-CI-CD-pipeline)
 
-## [3. AWS 인프라 세팅](https://github.com/100-hours-a-week/KTB4-15th-wiki/wiki/%5BV1%5D-AWS-%EC%9D%B8%ED%94%84%EB%9D%BC-%EC%84%B8%ED%8C%85)
+## [3. AWS 인프라 세팅](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV1%5D-AWS-%EC%9D%B8%ED%94%84%EB%9D%BC-%EC%84%B8%ED%8C%85)
