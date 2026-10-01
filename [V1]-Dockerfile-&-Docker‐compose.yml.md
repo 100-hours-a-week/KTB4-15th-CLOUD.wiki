@@ -575,8 +575,11 @@ services:
       retries: 3
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - certbot-certs:/etc/nginx/ssl:ro
       - certbot-challenge:/var/www/certbot:ro
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
     environment:
       TZ: KST-9
     depends_on:
@@ -669,6 +672,7 @@ services:
       AI_SERVER_URL: "${AI_SERVER_URL:?AI_SERVER_URL is required}"
       AWS_S3_BUCKET: "${S3_BUCKET:?S3_BUCKET is required}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
       AWS_REGION: ap-northeast-2
       SPRING_PROFILES_ACTIVE: prod
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:MaxMetaspaceSize=192m -XX:+UseContainerSupport ->
