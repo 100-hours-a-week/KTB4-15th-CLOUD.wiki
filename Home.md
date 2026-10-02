@@ -12,4 +12,4 @@
 
 ## [6. SLI/SLO 설계](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV1%5DSLI-SLO-%EC%84%A4%EA%B3%84)
 
-## [7. Nginx 설정]()
+## [7. Nginx 설정](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV1%5D-Nginx-%EC%84%A4%EC%A0%95)
