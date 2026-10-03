@@ -1,3 +1,7 @@
+
+<img width="849" height="515" alt="image" src="https://github.com/user-attachments/assets/3a400fa0-37dc-4b0d-9249-8e78ce809222" />
+
+
 ## 1. VPC 설정
 ```
 lookddak-prod-vpc (10.20.0.0/16)
