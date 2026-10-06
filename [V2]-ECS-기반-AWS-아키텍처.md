@@ -1,3 +1,7 @@
+
+<img width="832" height="623" alt="image" src="https://github.com/user-attachments/assets/d02e22a4-737b-4fe1-bc25-1a9376c8ce56" />
+
+
 <h2>0. ECS 기본 정보</h2>
 <p>2가지 실행 모드</p>
 <ul>
