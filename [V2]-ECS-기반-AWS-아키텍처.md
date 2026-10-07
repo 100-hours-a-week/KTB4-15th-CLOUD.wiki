@@ -408,3 +408,168 @@ body_validation_rejected
 
 초기에는 ECS 기본 지표를 중심으로 단순하게 시작하고, 부하테스트와 운영 지표를 통해 Custom Metric을 단계적으로 추가한다.
 
+---
+# 3. 개발 서버 및 IaC 설계
+
+## 3-1. 개발 서버
+
+기존 V1에서는 초기 스타트업 단계라는 가정 아래 애자일한 배포와 비용 절감을 위해 별도의 개발 서버를 두지 않았다.
+
+V2에서는 운영 환경과 유사한 Staging 환경을 갖춘 Dev 서버를 구성한다. 도입 근거는 다음과 같다.
+
+#### 1. 로컬에서 확인할 수 없는 AWS 서비스 연동 및 배포 절차 검증
+
+V1과 비교하여 V2에는 SQS와 ALB를 포함한 여러 구성 요소가 도입된다. 따라서 출시 전에 AWS 환경에서 각 서비스의 연동과 실제 배포 절차를 검증할 필요가 있다.
+V2는 MAU 100만 명, DAU 20만 명 규모를 가정한다. 이러한 환경에서 배포 검증 없이 출시하여 운영 오류가 발생하면, 커머스 서비스의 특성상 구매 전환율 감소와 금전적인 손해로 이어질 수 있다.
+
+#### 2. 테스트로 인한 운영 데이터 오염 및 외부 부작용 방지
+
+별도의 개발 환경 없이 운영 환경에서 테스트하면 다음과 같은 문제가 발생할 수 있다.
+
+- 운영 RDS에 테스트 데이터 저장
+- 운영 SQS에 테스트 메시지 전송
+- 실제 사용자에게 가격 알림 발송
+- 외부 AI API를 대량 호출
+
+개발 서버가 없다면 위와 같은 운영 데이터 오염과 실제 사용자 영향으로 이어질 가능성이 크다.
+
+#### 3. 실제 병목 및 Auto Scaling 동작 검증
+
+V2에서는 단순히 애플리케이션이 실행되는지만 확인해서는 부족하다. 트래픽이 증가했을 때 전체 시스템이 어떻게 동작하는지도 검증해야 하므로 다중 인스턴스 환경에서의 부하테스트가 필요하다.
+운영 환경과 다른 서버에서 검증하면 결과가 왜곡될 수 있다. 따라서 부하테스트가 필요할 때만 Dev 또는 별도 Load Test 환경을 운영과 유사한 사양으로 확장한다.
+
+## 3-2. 개발 서버 구성 방향
+
+> V2에서는 별도의 단일 EC2 개발 서버를 두기보다 운영 환경과 동일한 ECS 기반 Staging 환경을 구성한다. Staging은 배포 전 검증을 위한 환경이므로 운영과 동일한 구성 요소(ECS, ALB, RDS, SQS, IAM)를 사용하되, Task 수와 운영 시간을 줄여 비용을 절감한다.
+
+> 부하테스트는 상시 Staging 환경에서 수행하지 않는다. 필요할 때 Staging 또는 별도의 Load Test 환경을 운영과 유사한 사양으로 일시 확장하고, 테스트 종료 후 다시 축소한다. 이를 반복 가능하게 만들기 위해 Terraform 기반 IaC를 도입한다. Prod와 Staging의 구조는 동일하게 유지하고, Desired Count, Spot 사용 여부 및 스케줄링 등만 변수로 분리한다.
+
+#### 환경별 역할
+
+| 환경 | 목적 | 크기 |
+| --- | --- | --- |
+| Dev | 배포 전에 AWS 구조가 제대로 동작하는지 검증 | 운영과 같은 구조, 작은 규모 |
+| Load Test | 성능, 병목 및 Auto Scaling 검증 | 필요할 때만 운영급으로 확장 |
+| Production | 실제 서비스 운영 | 운영 사양 |
+
+#### 평상시 Staging 구성
+
+Staging은 배포 검증을 위한 환경으로 사용하며, 운영 서버와 같은 종류의 구성 요소를 사용한다.
+
+| 구성 요소 | Staging 평상시 구성 |
+| --- | --- |
+| `nextjs-service` | Task 1개 |
+| `spring-api-service` | Task 1개 |
+| `fastapi-service` | Task 1개 |
+| DB 컨테이너 | 별도 RDS 사용 배제 |
+| SQS | Staging 전용 Queue |
+
+#### 부하테스트 시 Staging 확장
+
+부하테스트를 수행할 때는 Staging을 운영급으로 확장한다.
+
+| 항목 | 평상시 Staging | 부하테스트 시 |
+| --- | --- | --- |
+| ECS Task 수 | 서비스별 1개 | 운영 예상 개수로 증가 |
+| Task 크기 | 운영과 동일한 CPU/Memory 권장 | 운영과 동일 |
+| 외부 AI API | 소량의 실제 호출 가능 | Stub으로 대체 |
+| 데이터 | 적은 양의 합성 데이터 | 대량의 합성 데이터 |
+
+부하테스트 시 외부 API는 Rate Limit으로 인해 Stub으로 대체한다.
+
+#### 환경별 최종 구성안
+
+| 구분 | 권장 구성 |
+| --- | --- |
+| Dev | ECS Fargate 기반으로 구성하고, 운영과 같은 구조를 작은 규모로 운영 |
+| 운영 | ECS Fargate 기반으로 구성 |
+| 부하테스트 | 필요할 때 Staging 또는 별도 Load Test 환경을 운영급으로 확장 |
+| 인프라 관리 | IaC로 `prod`, `staging`을 구성하고 변수만 다르게 관리 |
+| 외부 AI API | 기능 검증 시 실제 호출하고, 부하테스트 시 Stub 사용 |
+
+## 3-3. IaC 도입
+
+앞에서 정의한 Dev, Staging, Load Test 및 Production 구조를 반복 가능하고 일관되게 구성하려면 IaC가 필요하다.
+
+### 현재 인프라 운영 방식의 문제점
+
+#### 1. 인프라 변경 이력이 코드로 남지 않음
+
+V1에서는 AWS 리소스를 Console에서 직접 생성하고 수정했다.
+
+- 현재 인프라가 어떤 구성인지 확인하려면 Console을 직접 확인해야 한다.
+- 누가, 언제, 왜 변경했는지 추적할 수 없다.
+- 변경 전 리뷰 절차가 없어 잘못된 설정이 그대로 반영될 위험이 있다.
+
+#### 2. 서버 설정 파일과 문서의 이중 관리
+
+`docker-compose.yml`, `deploy.sh`, `nginx.conf` 등 서버 운영에 필요한 설정 파일이 변경될 때마다 그 내용을 Notion 등의 문서에 수동으로 동기화해야 했다.
+
+- 문서와 실제 서버 설정이 어긋나는 경우가 발생한다.
+- 어떤 것이 최신 설정인지 판단하기 어렵다.
+- 서버를 새로 구성할 때 문서와 기억에 의존하게 된다.
+
+#### 3. V2에서 예상되는 문제의 확대
+
+V2에서는 ECS 기반 오케스트레이션 전환, 개발·운영 환경 분리 및 DB Scale-up 등 인프라 변경이 크게 증가할 예정이다.
+수동 관리 방식을 유지하면 기존 문제가 환경 수와 변경 빈도에 비례하여 커진다. 따라서 인프라 구성을 코드로 정의하고 버전 관리할 필요가 있다.
+
+### IaC의 동작 원리
+
+| 구성 | 역할 |
+| --- | --- |
+| Desired State | 코드에 작성된 원하는 인프라 상태 |
+| Current State | 현재 AWS에 실제로 존재하는 리소스 상태 |
+| State 파일/Stack 정보 | 해당 코드가 어떤 AWS 리소스를 관리하고 있는지 기록 |
+| Provider/API | AWS API를 호출하여 실제 리소스를 생성·수정·삭제 |
+
+### IaC 도구별 상세 비교
+
+| 도구 | 작성 방식 | 실제 반영 방식 | 상태 관리 | 장점 | 단점 | 사용 느낌 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Terraform | HCL 선언형 문법 | `terraform plan` → `terraform apply` | Terraform State 파일 | 가장 범용적이며 실무 레퍼런스가 많고 AWS 외 환경에서도 사용 가능 | State 관리 개념을 학습해야 함 | 가장 표준적인 IaC |
+| AWS CDK | TypeScript, Python, Java 등 | 코드를 CloudFormation Template으로 변환한 후 배포 | CloudFormation Stack | 개발자에게 익숙한 언어를 사용하며 추상화 수준이 높음 | CloudFormation 기반이므로 디버깅 단계가 하나 더 존재 | 코드로 AWS를 조립하는 방식 |
+| CloudFormation | YAML/JSON Template | AWS CloudFormation Stack 배포 | AWS가 Stack으로 관리 | AWS 공식 Native 도구이며 별도의 State 파일이 없음 | 문법이 장황하고 작성 피로도가 높음 | AWS 순정 IaC |
+| Pulumi | TypeScript, Python, Go 등 | `pulumi preview` → `pulumi up` | Pulumi State | 일반 프로그래밍 언어를 사용하며 유연함 | 팀 내 경험자가 적으면 학습 부담이 있고 Terraform보다 레퍼런스가 적음 | AWS CDK보다 범용적인 코드형 IaC |
+
+### IaC 도구 선택 기준
+
+| 항목 | Terraform | OpenTofu | CloudFormation | AWS CDK | Pulumi |
+| --- | --- | --- | --- | --- | --- |
+| 롤백 | 자동 롤백 없음 | 자동 롤백 없음 | Stack 전체 자동 롤백 | Stack 전체 자동 롤백 | 자동 롤백 없음 |
+| 작성 언어 | HCL | HCL | YAML/JSON | TypeScript, Python, Java 등 | TypeScript, Python, Go 등 |
+| 변경 사전 검토 | `plan` | `plan` | Change Set | `cdk diff` | `preview` |
+| 레퍼런스 | 매우 많음 | Terraform 자료 대부분 호환 | 많음 | 중간 | 적음 |
+| Multi-cloud 및 외부 서비스(Git, Kubernetes) | 지원 | 지원 | 미지원 | 미지원 | 지원 |
+
+#### CloudFormation 및 AWS CDK
+
+- Multi-cloud 및 외부 서비스를 지원하지 않는다.
+- 기능은 충분하지만 ECS, ALB, RDS 및 IAM을 YAML로 직접 작성하면 Template이 길어져 리뷰 부담이 커진다.
+
+#### Pulumi
+
+- 기능상 결격 사유는 없다.
+- 국내 레퍼런스가 적어 기간이 제한된 프로젝트에서는 문제 해결 시간이 길어질 위험이 크다.
+
+#### OpenTofu와 Terraform
+
+- 두 도구는 코드와 State가 호환되므로 사실상 같은 선택지이다.
+- BSL 라이선스는 룩딱 운영에 제약이 없다.
+- 기간이 제한된 프로젝트에서 ECS 및 RDS 구성 예제와 Troubleshooting 자료를 빠르게 찾을 수 있도록 레퍼런스가 더 많은 Terraform을 선택한다.
+
+### Terraform 선택
+
+V2의 IaC 도구로 Terraform이 적합하다고 판단한다.
+
+- 운영 인원이 많지 않으므로 인프라 구조가 지나치게 추상화되면 오히려 이해하기 어려울 수 있다.
+- AWS 인프라 구성에 대한 실무 레퍼런스와 예제가 풍부하다.
+- Terraform의 `plan` 결과를 통해 실제 적용 전에 변경 대상을 확인하기 쉽다.
+- 자동 롤백은 제공하지 않지만, 적용에 실패하더라도 성공적으로 생성된 리소스는 State에 남는다. 따라서 실패 원인을 수정한 후 다시 적용할 수 있어 자동 롤백의 필요성이 크지 않다고 판단한다.
+
+### 참고 자료
+
+- [Terraform: Infrastructure as Code](https://docs.hashicorp.com/terraform/tutorials/aws-get-started/infrastructure-as-code)
+- [AWS CloudFormation Template Guide](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/template-guide.html)
+- [Pulumi: How Pulumi Works](https://www.pulumi.com/docs/iac/guides/basics/how-pulumi-works/)
+
