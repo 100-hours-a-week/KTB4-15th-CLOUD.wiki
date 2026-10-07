@@ -220,6 +220,23 @@ LookDDak은 출퇴근·점심·저녁 시간에 사용량이 몰릴 것으로 �
 
 ### 1-2. ECS Public Subnet 배치
 
+# Subnet
+
+**태스크 구성**: prod는 FE·BE·AI 각 2개, dev는 각 1개다. 상시 9개가 떠 있고, prod는 부하에 따라 늘어난다.
+
+비용만 보면 현재 상시 규모에서는 public이 월 약 $14 싸다. 그 차이로 관리해야 할 지점이 줄어들기 때문에 private을 고른다.
+
+1. **보안성:** 태스크에 공인 IP가 없어서, 누가 보안 그룹을 열어도 인터넷에서 닿지 않는다. 스캐너 대상에서도 빠진다. 
+2. **관리 포인트가 줄어든다.** public이면 보안 그룹이 유일한 방어선이다. private은 인터넷 입구(ALB)와 출구(NAT) 두 곳만 관리하면 된다. 태스크마다 공인 IP 대신 출구 IP가 NAT의 탄력적 IP 하나로 고정돼, 외부 서비스의 IP 허용 목록에도 대응할 수 있다.
+3. **비용 차이가 작다.** 아래 표처럼 고정비 차이는 월 약 $14다. prod가 스케일 아웃하면 public은 태스크마다 공인 IP 비용이 늘어 차이가 더 좁아지고, 평균 약 13개에서 같아진다.
+
+| 구성 | 공인 IPv4 | NAT 게이트웨이 | 월 고정비 | 추가 비용 |
+| --- | --- | --- | --- | --- |
+| public | 태스크 9개 × $3.65 | 없음 | $32.85 | 스케일 아웃한 태스크당 +$3.65 |
+| **private** | NAT의 탄력적 IP 1개 $3.65 | $43.07 (시간당 $0.059) | **$46.72** | 나가는 데이터 GB당 $0.059 |
+
+공인 IPv4는 시간당 $0.005([AWS 발표](https://aws.amazon.com/blogs/aws/new-aws-public-ipv4-address-charge-public-ip-insights)), 서울 NAT는 시간당·GB당 $0.059([호스트웨이 AWS FAQ](https://faq.hostway.co.kr/AWS_HELP/8145))로 730시간 기준 계산
+
 ---
 
 # 2. Task Scale-out 기준
@@ -407,6 +424,70 @@ body_validation_rejected
 | AI Server | CPU, Memory, ALB TargetResponseTime | CPU 70%, Memory 70% | 기능별 active/queued/rejected count | 운영 중 Custom Metric 도입 |
 
 초기에는 ECS 기본 지표를 중심으로 단순하게 시작하고, 부하테스트와 운영 지표를 통해 Custom Metric을 단계적으로 추가한다.
+
+---
+
+## 2-5. 스펙 산정
+
+<h1>스펙 산정</h1>
+<ol>
+<li><strong>메모리는 최대 사용량 + 여유로 잡는다.</strong> 넘으면 OOM으로 태스크가 종료되고, 스케일 아웃으로 해결되지 않는다. 설정에 정해진 상한(힙 크기 등) 위에 런타임 기본 사용량과 여유를 더한다.</li>
+<li><strong>CPU는 기동 시간과 요청 처리 특성으로 잡는다.</strong></li>
+<li><strong>Fargate가 허용하는 조합만 고른다.</strong> vCPU마다 고를 수 있는 메모리 범위가 정해져 있다.</li>
+</ol>
+
+vCPU | 고를 수 있는 메모리
+-- | --
+0.25 | 0.5, 1, 2GB
+0.5 | 1~4GB (1GB 단위)
+1 | 2~8GB (1GB 단위)
+2 | 4~16GB (1GB 단위)
+
+<h2>FE (Next.js): 0.5 vCPU / 1GB</h2>
+<p><strong>CPU 0.5 vCPU</strong></p>
+<ul>
+<li>페이지가 대부분 클라이언트 컴포넌트를 감싼 틀이라 서버 렌더링 부담이 작다.</li>
+<li>Node는 요청을 한 스레드에서 처리해 vCPU를 1 이상 줘도 한 프로세스가 더 빨라지지 않는다. 처리량은 태스크 수로 늘린다.</li>
+<li>0.25 vCPU / 1GB로 내리면 태스크당 월 약 $8을 아끼지만, 첫 화면 응답이 느려질 수 있다. 운영 CPU 사용률 평균이 20% 아래로 계속 유지되면 그때 내린다.</li>
+<li>운영 CPU 사용률을 모니터링을 하여 CPU 연산이 필요하면 늘린다.</li>
+</ul>
+<p><strong>메모리 1GB</strong></p>
+<ul>
+<li>0.5 vCPU에서 고를 수 있는 최소 메모리가 1GB라, 비용 차이 없이 여유를 얻는다.</li>
+</ul>
+<h2>BE (Spring): 1 vCPU / 2GB</h2>
+<p><strong>CPU 1 vCPU</strong></p>
+<ul>
+<li>Spring Boot는 기동할 때 클래스 적재와 JIT 컴파일로 CPU를 많이 쓴다.</li>
+<li>BE의 스케일 아웃 기준이 CPU 60%다. 태스크가 너무 작으면 GC나 일시적 작업만으로도 기준을 넘겨 불필요하게 늘어난다.</li>
+<li>운영 CPU 사용률을 모니터링을 하여 CPU 연산이 필요하면 늘린다.</li>
+</ul>
+<p><strong>메모리 2GB</strong></p>
+<ul>
+<li>1 vCPU에서 고를 수 있는 최소 메모리가 2GB다.</li>
+<li>v1 운영 시 1GB 제한에 <code>MaxRAMPercentage=75</code>로 힙이 최대 768MB였고, OOM 기록은 없다. 앱이 실제로 쓰는 힙은 이보다 작다.</li>
+</ul>
+<h2>AI (FastAPI): 1 vCPU / 2GB</h2>
+<p><strong>CPU 1 vCPU</strong></p>
+<ul>
+<li><strong>기동 시간</strong>: v1(0.5 CPU)에서 기동에 약 2분 40초가 걸렸고, 대부분이 MediaPipe·TensorFlow Lite 초기화였다. 기동이 짧아질수록 스케일 아웃 쿨다운과 배포 중 공백이 줄어든다.</li>
+<li><strong>전신 이미지 검증</strong>: 사람·자세 감지와 배경 제거(rembg, ONNX)를 태스크 안에서 직접 돌린다.</li>
+<li>운영 CPU 사용률을 모니터링을 하여 CPU 연산이 필요하면 늘린다.</li>
+</ul>
+<p><strong>메모리 2GB</strong></p>
+<ul>
+<li>1 vCPU에서 고를 수 있는 최소 메모리가 2GB다.</li>
+<li><strong>이미지 디코딩이 순간적으로 크다.</strong> 최대 2,500만 픽셀 이미지를 받는데, RGB로 풀면 장당 약 75MB고 리사이즈·배경 제거 중 사본이 여러 벌 생긴다.</li>
+</ul>
+<h1>비용</h1>
+
+서비스 | Fargate 할당 | 태스크당 월 비용 (24시간)
+-- | -- | --
+FE (Next.js) | 0.5 vCPU / 1GB | 약 $20.72
+BE (Spring) | 1 vCPU / 2GB | 약 $41.45
+AI (FastAPI) | 1 vCPU / 2GB | 약 $41.45
+
+
 
 ---
 # 3. 개발 서버 및 IaC 설계
