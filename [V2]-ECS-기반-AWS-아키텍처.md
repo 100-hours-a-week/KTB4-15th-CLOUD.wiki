@@ -1,5 +1,5 @@
 
-<img width="832" height="623" alt="image" src="https://github.com/user-attachments/assets/d02e22a4-737b-4fe1-bc25-1a9376c8ce56" />
+<img width="884" height="681" alt="image" src="https://github.com/user-attachments/assets/5ee7fcaa-7389-45da-bf3a-246ff1183c0f" />
 
 # 0. ECS 기본 정보
 
