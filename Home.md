@@ -20,4 +20,4 @@
 
 ## [2. IaC(Terraform) 설정]()
 
-## [3. DB 무중단 마이그레이션 설계]()
+## [3. DB 무중단 마이그레이션 설계](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV2%5D-DB-%EB%AC%B4%EC%A4%91%EB%8B%A8-%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98-%EC%84%A4%EA%B3%84)
