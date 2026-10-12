@@ -127,4 +127,3 @@ V2 DB에도 동일한 내용 반영
 <p><a href="https://aws.amazon.com/ko/blogs/tech/amazon-aurora-postgres-blue-green-with-dms/">https://aws.amazon.com/ko/blogs/tech/amazon-aurora-postgres-blue-green-with-dms/</a></p>
 <p><a href="https://www.samsungsds.com/kr/insights/migration_cdc.html">https://www.samsungsds.com/kr/insights/migration_cdc.html</a></p>
 <p><a href="https://sbtglobal.tistory.com/97">https://sbtglobal.tistory.com/97</a></p>
-<!-- notionvc: 1fd82ecc-5562-425e-9994-fc2344247360 -->
