@@ -260,6 +260,7 @@ https://docs.aws.amazon.com/ko_kr/dms/latest/userguide/CHAP_Introduction.HighLev
     https://docs.aws.amazon.com/ko_kr/dms/latest/userguide/CHAP_Tasks.Creating.html
 2. **Debezium** — DB 변경을 이벤트로 바꿔 실시간으로 내보내는 오픈소스 CDC 플랫폼. 보통 Kafka와 함께 쓰며, 대상 DB에 반영하려면 별도 Sink가 필요하다.
     https://debezium.io/documentation/reference/stable/connectors/mysql.html
+
 | 항목 | AWS DMS | Debezium |
 | --- | --- | --- |
 | 주요 목적 | DB 마이그레이션 | 변경 이벤트 스트리밍 |
