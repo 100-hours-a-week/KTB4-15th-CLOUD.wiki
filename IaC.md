@@ -2,26 +2,21 @@
 
 - [1. V1 인프라 import](#1-v1-인프라-import)
   - [1-1. 최종 파일 구조](#1-1-최종-파일-구조)
-  - [1-2. Secret 관리](#1-2-secret-관리)
-    - [1. 문제 상황](#1-문제-상황)
-    - [2. 해결 방안](#2-해결-방안)
-    - [3. 마이그레이션 기간의 운영 방식](#3-마이그레이션-기간의-운영-방식)
-    - [4. 최종 전환 방안](#4-최종-전환-방안)
+  - [1-2. 최종 전환 방안](#1-2-최종-전환-방안)
 - [2. V1 Dev 서버 구축 (완료)](#2-v1-dev-서버-구축-완료)
   - [2-1. 구성](#2-1-구성)
   - [2-2. 서버 파일과 설정](#2-2-서버-파일과-설정)
   - [2-3. 앱 dev CD](#2-3-앱-dev-cd)
-  - [2-4. 남은 작업](#2-4-남은-작업)
 - [3. V2 Dev 서버 구축](#3-v2-dev-서버-구축)
   - [작업 순서](#작업-순서)
-    - [1. V2 네트워크(완료)](#1-v2-네트워크완료)
-    - [2. V2 보안그룹(완료)](#2-v2-보안그룹완료)
-    - [3. V2 IAM·ECS Cluster 기반 구성(완료)](#3-v2-iamecs-cluster-기반-구성완료)
-    - [4. V2 ALB & DNS(완료, DNS 연결 전)](#4-v2-alb--dns완료-dns-연결-전)
-    - [5. RDS Postgres 생성(완료)](#5-rds-postgres-생성완료)
-    - [6. Crawler 기반 구성(완료)](#6-crawler-기반-구성완료)
-    - [7. V2 애플리케이션 Task Definition(JSON 완료)](#7-v2-애플리케이션-task-definitionjson-완료)
-    - [8. ECS Service 생성(코드 완료, 생성 보류)](#8-ecs-service-생성코드-완료-생성-보류)
+    - [1. V2 네트워크](#1-v2-네트워크)
+    - [2. V2 보안그룹](#2-v2-보안그룹)
+    - [3. V2 IAM·ECS Cluster 기반 구성](#3-v2-iamecs-cluster-기반-구성)
+    - [4. V2 ALB & DNS](#4-v2-alb--dns)
+    - [5. RDS Postgres 생성](#5-rds-postgres-생성)
+    - [6. Crawler 기반 구성](#6-crawler-기반-구성)
+    - [7. V2 애플리케이션 Task Definition](#7-v2-애플리케이션-task-definition)
+    - [8. ECS Service 생성](#8-ecs-service-생성코드)
     - [9. CI/CD 설정 (V2 미구축)](#9-cicd-설정-v2-미구축)
     - [10. SQS 구성 (미구축)](#10-sqs-구성-미구축)
   - [작업 상황](#작업-상황)
@@ -166,102 +161,7 @@ KTB4-15th-CLOUD/
 
     `cicd-deploy-policy`는 배포 정책에 EC2 ARN이 필요하고, EC2는 `iam`의 인스턴스 프로파일이 있어야 만들어지므로 `iam`과 별도 폴더로 둔다.
 
-### 1-2. Secret 관리
-
-#### 1. 문제 상황
-
-운영 환경의 설정값은 AWS Systems Manager Parameter Store에서 관리한다.
-
-- 일반 설정값(`String`): 7개 (`prod/parameter-store` 5개 + `prod/v1/parameter-store` 2개)
-- 민감정보(`SecureString`): 12개 (콘솔 수동 관리)
-
-일반 설정값은 Terraform 코드와 State에 저장되어도 문제가 크지 않지만, `SecureString`을 Terraform으로 관리하면 다음 문제가 발생할 수 있다.
-
-1. **Terraform은 Parameter Store의 값 입력을 요구한다.**
-
-    `aws_ssm_parameter` 리소스를 생성하려면 `value`가 필요하다. 따라서 Parameter Store에서는 이름과 설명 같은 "보관 공간"만 Terraform으로 만들고, 실제 값은 콘솔에서 별도로 입력하는 방식이 어렵다.
-
-2. **민감정보가 Terraform State에 남을 수 있다.**
-
-    비밀번호와 API Key를 Terraform 코드에 직접 작성하지 않더라도 Terraform이 값을 읽으면 State에 저장될 가능성이 있다.
-
-    State를 S3에서 안전하게 관리하더라도 민감정보가 State에 들어가는 것 자체가 보안 범위와 접근 권한을 불필요하게 넓힌다.
-
-3. **`ignore_changes`도 완전한 해결책이 되지는 못한다.**
-
-    다음과 같이 임시 값을 넣고 실제 값 변경을 무시하는 방법도 있다.
-
-    ```
-    resource "aws_ssm_parameter" "example" {
-      name  = "/lookddak/prod/example"
-      type  = "SecureString"
-      value = "CHANGE_ME"
-
-      lifecycle {
-        ignore_changes = [value]
-      }
-    }
-    ```
-
-    하지만 이 방식에는 다음 위험이 있다.
-
-    - 처음 생성될 때 `CHANGE_ME`가 실제 값으로 등록된다.
-    - Terraform이 실제 값을 조회하면서 State에 저장할 수 있다.
-    - 실수로 리소스를 재생성하면 임시 값으로 덮어쓸 수 있다.
-    - 실제 값의 변경 여부를 Terraform이 관리하거나 검증하지 못한다.
-    - `ignore_changes`는 plan 출력에서 값을 숨기지 않는다. (Lambda 환경 변수의 Discord Webhook URL이 import plan에 그대로 출력된 사례가 있다. 저장소가 public이고 CI가 plan을 PR 코멘트로 남기므로 plan 출력도 공개 문서로 취급한다.)
-
-    따라서 민감정보 관리 방식으로는 사용하지 않기로 한다.
-
-#### 2. 해결 방안
-
-장기적으로는 민감정보를 Secrets Manager로 이전하는 것이 적절하지만, V1 Import 단계에서 바로 이전하면 운영 방식이 함께 변경된다. Secrets Manager로 이전하려면 다음 항목을 함께 변경해야 한다.
-
-- `load-parameters.sh`
-- EC2 IAM 권한
-- Lambda IAM 권한과 조회 코드
-- 애플리케이션 환경변수 생성 과정
-- 장애 복구 및 배포 절차
-- 운영 서버에 있는 실제 스크립트
-- 롤백 절차
-
-이를 V1 Import와 동시에 진행하면 인프라 기준선 등록과 운영 애플리케이션 동작 변경이 하나의 작업에 섞인다. 배포 실패 또는 Secret 조회 실패가 발생하면 원인이 Import인지 Secret 전환인지 구분하기 어려워진다.
-
-따라서 **V1 Import와 V1/V2 무중단 마이그레이션 기간에는 기존 운영 방식을 유지**한다. 민감하지 않은 String은 Terraform으로 관리한다. 민감정보(`SecureString`)는 Terraform으로 Import 하지 않고 Parameter Store Console(또는 값이 출력되지 않는 CLI)에서 수동 관리한다.
-
-| 관리 대상 | 현재 관리 방법 |
-| --- | --- |
-| 비민감 `String` | Terraform + Parameter Store |
-| 민감 `SecureString` | Parameter Store Console / CLI 수동 |
-| 실제 민감값 | Terraform 코드·State·plan에 저장하지 않음 |
-| RDS 관리자 비밀번호 | SecureString을 `ephemeral` 리소스로 읽어 `password_wo`(write-only)로 전달 (dev V1 MySQL, dev V2 PostgreSQL) |
-| EC2의 Parameter 조회 권한 | IAM + Terraform (자기 환경 `/lookddak/{prod,dev}/*`만) |
-| Lambda의 Discord Parameter 조회 권한 | IAM + Terraform (`/lookddak/prod/discord/*`) |
-| V1 운영 스크립트 | `scripts/v1`에 기준본 보관, 서버 반영은 수동 |
-
-환경별 SecureString
-
-| 환경 | 경로 |
-| --- | --- |
-| prod V1 | `/lookddak/prod/...` (RDS·PostgreSQL 비밀번호, JWT, API 키 등), `/lookddak/prod/discord/{critical,warning}-webhook-url` |
-| dev V1 | `/lookddak/dev/rds/{admin,app}/password`, `/lookddak/dev/postgresql/password`, `/lookddak/dev/spring/{jwt-secret,sentry_dsn}`, `/lookddak/dev/internal/ai-api-key`, `/lookddak/dev/fastapi/{openAI-api-key,runware-vton-api-key,runware-llm-api-key}` |
-| dev V2 | `/lookddak/dev/v2/postgresql/{admin,app,migration}/password` |
-
-#### 3. 마이그레이션 기간의 운영 방식
-
-V1과 V2가 동시에 동작하는 동안에는 기존 Parameter Store 값을 유지한다.
-
-필요한 경우 V2 애플리케이션도 마이그레이션 기간에는 기존 `SecureString`을 읽도록 구성한다. 이를 통해 V2 장애 시 V1으로 다시 트래픽을 돌릴 수 있도록 한다.
-
-이 기간에는 다음 작업을 하지 않는다.
-
-- 기존 SecureString 삭제
-- Secret 이름 변경
-- V1 `load-parameters.sh`의 Secrets Manager 전환
-- Terraform을 통한 실제 Secret 값 관리
-- 검증되지 않은 Secret 자동 Rotation 적용
-
-#### 4. 최종 전환 방안
+### 1-2. 최종 전환 방안
 
 V1/V2 무중단 마이그레이션과 V2 안정화가 완료된 후 다음 구조로 변경한다.
 
