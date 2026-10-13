@@ -46,10 +46,6 @@ KTB4-15th-CLOUD/
 │       ├── terraform-pr.yaml            # 모든 PR: fmt·validate·tflint·plan (필수 체크 terraform)
 │       └── terraform-apply.yaml         # main push: plan → apply
 │
-├── docs/
-│   ├── infrastructure.md                # 인프라 구성 문서
-│   └── cicd.md                          # CI/CD·권한 문서
-│
 ├── infra/
 │   ├── environments/                    # Terraform Root (State 1개)
 │   │   ├── backend.tf                   # S3 Backend
