@@ -358,6 +358,7 @@ https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-be
     2. `gtid_mode = ON_PERMISSIVE`, `enforce_gtid_consistency = ON`
     3. `gtid_mode = ON` → 재부팅
     - 1단계에서 경고가 나오면 다음 단계로 가지 않고, 앱을 고친 뒤 다시 시도한다.
+
 - Green 전용 Parameter Group에도 `gtid_mode = ON`, `enforce_gtid_consistency = ON` 설정
 - V1이 기본 Parameter Group을 쓰는지 확인 — 쓴다면 사용자 정의 그룹으로 바꾸는 것도 재부팅이 필요하므로 GTID 재부팅과 함께 처리
 - 수동 스냅샷 생성 (출발점 snapshot)
@@ -365,6 +366,7 @@ https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-be
 - Green 전용 Parameter Group 생성 — 롤백과 튜닝 작업이 서로 영향을 주지 않게 하기 위함
 - JVM DNS 캐시 TTL을 5초 이하로 조정 — 전환 후 앱이 이전 DB에 쓰지 않게 하기 위함
 - 역방향 복제를 위한 보안 그룹 설정 — 두 DB가 3306으로 서로 통신할 수 있어야 함
+
 ```
     DB Security Group → 동일 DB Security Group
     Inbound TCP 3306
@@ -392,6 +394,7 @@ https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-replication-gtid.co
 - GTID 자동 위치로 역방향 복제를 구성할 수 있는가
 - 실제 롤백이 가능한가
 - 장기 트랜잭션이 있으면 전환이 어떻게 실패하는가
+
 | 회차 | 내용 | 확인할 것 |
 | --- | --- | --- |
 | R0 | GTID 활성화 | 재부팅 횟수와 끊긴 시간, Spring 자동 재연결 |
@@ -406,6 +409,8 @@ https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-replication-gtid.co
 - V1 Dev는 운영의 복제본이며, 리허설 후 삭제한다.
 - 데이터 확대와 k6 부하는 「리허설 공통 방식」을 따른다.
 - AI 호출은 stub으로 대체한다 (정상 응답 / 지연 / 실패 응답 선택 가능). FastAPI 컨테이너를 stub으로 교체하며, 원본 docker-compose는 그대로 두고 덮어쓰기 파일을 사용한다.
+
+
 #### 3. 운영 Blue/Green 생성
  
 ```
@@ -570,7 +575,7 @@ https://www.pgbouncer.org/usage.html
  
 | 방식 | 판단 | 이유 |
 | --- | --- | --- |
-| 네이티브 논리 복제 | ◎ | 같은 PostgreSQL 16.15이며 전환 전까지 실시간 동기화 가능. 정방향과 역방향(롤백)을 같은 도구로 구성 |
+| 네이티브 논리 복제 | ◎ | 출발지·도착지 모두 PostgreSQL(16.15)이라 내장 복제 기능으로 충분. 정방향과 역방향(롤백)을 같은 도구로 구성 가능 |
 | DMS Homogeneous | ○ | 관리형이지만 도착지가 RDS·Aurora만 가능해 롤백 방향 복제를 할 수 없음. 실행 시 도착지 DB 객체를 지우고 다시 만듦 |
 | DMS 일반 CDC | △ | pgvector 같은 사용자 정의 타입을 반드시 별도 검증해야 함 |
 | Dump/Restore | ✕ 무중단 목표와 불일치 | Dump·Restore·검증 중 쓰기 중단 필요 |
@@ -578,6 +583,7 @@ https://www.pgbouncer.org/usage.html
  
 - **Dump/Restore** — DB가 작아 기술적으로는 가장 간단하지만, 최종 Dump 이후 RDS 복원과 검증이 끝날 때까지 쓰기를 막아야 한다. 무중단이라고 하기 어렵다.
 - **DMS Homogeneous** — 도착지로 RDS나 Aurora만 지원한다. 롤백은 RDS에서 EC2 컨테이너로 거꾸로 복제하는 것이라 DMS 범위 밖이다. DMS를 쓰더라도 롤백용 복제를 따로 구성해야 해서 도구 두 개를 운영하게 된다.
+
 https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
  
 **연결 전환 후보**
@@ -597,11 +603,13 @@ https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Introduction.Targets.html
     논리 복제는 처음에 한 번 전체를 복사하고, 이후 변경 사항만 계속 전달한다. 전환 때 전체 데이터를 다시 복사하지 않는다.
 3. **최종 전환에 FastAPI 프로세스를 재시작할 필요가 없다**
     FastAPI의 접속 주소는 계속 PgBouncer를 가리킨다. 바뀌는 것은 PgBouncer 뒤의 실제 목적지다.
+
 **DMS 대신 PostgreSQL 논리 복제를 선택한 근거**
  
 1. **같은 PostgreSQL 16.15끼리 이전한다** — DMS의 데이터 변환 기능까지 필요하지 않고, PostgreSQL 자체 기능으로 충분하다.
 2. **pgvector 처리** — 일반 DMS가 대상 테이블을 직접 만들면 `vector`를 `varchar`로 만들 수 있어 별도 검증이 필요하다. 네이티브 논리 복제는 스키마를 우리가 먼저 만들고 데이터만 받으므로 통제하기 쉽다.
 3. **롤백 방향** — 역방향(RDS → 컨테이너) 복제까지 같은 도구로 구성할 수 있다.
+
 ### 2-3. 작업 순서
  
 핵심 원칙
@@ -650,6 +658,7 @@ Target RDS에 사전 생성
 - 구성: 운영과 같은 FastAPI 이미지 → PgBouncer → PostgreSQL (로컬 Docker Compose)
 - 확인: 트랜잭션 풀링에서 채팅(새 대화·이어가기·삭제), 상품 추천, 사용량 기록이 모두 에러 없이 동작하는지
 - 실패하면 HAProxy 방식으로 변경
+
 #### 3. Dev 리허설(초안)
  
 | 회차 | 하는 일 | 확인할 것 |
