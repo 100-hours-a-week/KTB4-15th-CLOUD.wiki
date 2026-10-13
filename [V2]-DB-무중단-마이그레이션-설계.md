@@ -473,16 +473,7 @@ Green
 5. Parameter Store의 RDS host를 옛 endpoint로 변경
 6. Spring 재시작
 7. API와 데이터 검증
-#### 리허설 합격 기준 (SLO 기반)
- 
-| 항목 | 기준 |
-| --- | --- |
-| 쓰기 차단 시간 | 20초 이하 |
-| 재시도 후 실패한 사용자 요청 | 0건 |
-| Spring 정상화 (헬스체크 + DB 쿼리 성공) | 60초 이하 |
-| 데이터 일치 | 테이블별 행 수 일치 |
-| 롤백 드릴 | 10분 이하, 데이터 손실 0 |
-| 전환 후 `terraform plan` | 의도치 않은 변경 0 |
+
  
 ## 2. Postgres Migration(container → RDS) 설계
  
