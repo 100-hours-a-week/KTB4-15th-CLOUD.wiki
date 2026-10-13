@@ -35,7 +35,6 @@
 6. PR → CI plan 확인 → merge → CI가 apply (실제 import는 CI에서 실행)
 7. 정리 PR: imports.tf 삭제 + 미사용 리소스 있으면 코드에서 지워서 삭제
 
-> V1 import는 완료되었고 import 블록·`moved` 블록은 모두 정리되었다. 이후 위치 이동은 같은 방식(`moved` 블록 → apply → 정리 PR)으로 처리한다.
 
 ### 1-1. 최종 파일 구조
 
