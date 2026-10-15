@@ -9,20 +9,12 @@ R2 실전 리허설 | 확대 데이터와 k6 부하 · 전환을 가로지르는
 ## 2. G0 리허설 사전 준비
 
 | 순서 | 준비 작업 | 핵심 내용 | 완료 기준 |
-| --- | --- | --- | --- |
-| 1 | Dev RDS 준비 | RDS 생성 (`rds.logical_replication=1`은 만들 때 켜 둠) 
-
-· 운영 DB에서 뽑은 스키마로 pgvector·테이블·인덱스·권한을 만들어 둠 | 두 DB의 테이블 구조와 pgvector가 같음 |
-| 2 | PgBouncer 투입 + 재시작 리허설 (k6 켠 상태) | ① FastAPI를 PgBouncer 주소로 다시 띄우고 채팅·추천·사용량 기록을 써 봄 · 
-
-② 요청이 들어오는 중에 PAUSE → PG 재시작(`wal_level=logical`) → RESUME | 기능 정상, ①에서 멈춘 시간 기록, ②에서 실패 0건, `SHOW wal_level` 결과가 logical (실패하면 R1로 가지 않고 방식 재검토) |
-| 3 | 복제 연결 준비 | 복제 전용 계정 · 보안 그룹에서 RDS → EC2 접속 허용 
-
-· socat 중계 컨테이너로 포트 열기 
-
-· `max_slot_wal_keep_size` 한도 설정 · 롤백용 역방향 구독을 꺼 둔 상태로 미리 만들어 둠 (`enabled=false`, `copy_data=false`) | 정방향 복제를 시작할 수 있음, 역방향 구독이 만들어져 있음 |
-| 4 | 측정 도구 준비 | k6 스크립트(요청마다 고유 ID) · 행 수·중복·벡터 검색 결과 비교 쿼리 · 사용량이 "처음 값 + 성공한 요청 수"와 같은지 비교 · 복제 지연 조회 | 유실·중복·멈춘 시간·복제 지연을 숫자로 잴 수 있음 |
-| 5 | 기준·Runbook 확정 | PAUSE 허용 시간, 롤백 조건, 롤백 창 종료 조건(닫혀야 앱 이전 시작) · 전환 명령: PAUSE → 복제 지연 0 확인 → 시퀀스 맞추기 → RELOAD → RESUME → 역방향 복제 켜기 · 롤백은 같은 순서로 반대 방향 · 동결 범위(롤백 창 동안 V2를 RDS에 붙이지 않음) | 명령이 적혀 있고 그대로 실행할 수 있으면 R1 시작 |
+| :---: | --- | --- | --- |
+| 1 | **Dev RDS 준비** | ① RDS 생성 시 `rds.logical_replication=1` 적용<br>② 운영 DB 스키마를 기준으로 pgvector·테이블·인덱스·권한 구성 | 두 DB의 테이블 구조와 pgvector 구성 확인 |
+| 2 | **PgBouncer 투입 및 재시작 리허설** | ① FastAPI를 PgBouncer 주소로 연결<br>② 채팅·추천·사용량 기록 기능 확인<br>③ 요청 처리 중 `PAUSE → PG 재시작 → RESUME` 수행<br>④ `wal_level=logical` 적용 | 주요 기능 정상<br>관찰 요청 실패 0건<br>`SHOW wal_level` 결과가 `logical` |
+| 3 | **복제 연결 준비** | ① 복제 전용 계정 생성<br>② 보안 그룹에서 RDS와 EC2 간 TCP 5432 허용<br>③ Docker Compose로 컨테이너 PostgreSQL 사설 포트 개방<br>④ `max_slot_wal_keep_size` 한도 설정<br>⑤ 롤백용 역방향 구독을 `enabled=false`, `copy_data=false`로 생성 | 정방향 복제 연결 가능<br>비활성 역방향 구독 생성 완료 |
+| 4 | **측정 도구 준비** | ① k6 스크립트 작성<br>② 행 수·중복·벡터 검색 결과 비교 쿼리<br>③ 사용량이 `처음 값 + 성공한 요청 수`와 일치하는지 확인<br>④ 복제 지연 조회 | 유실·중복·중단 시간·복제 지연을 수치로 측정 가능 |
+| 5 | **기준 및 Runbook 확정** | ① PAUSE 허용 시간과 롤백 조건 정의<br>② 롤백 창 종료 조건 정의<br>③ 전환 절차: `PAUSE → 복제 지연 0 확인 → 시퀀스 맞추기 → RELOAD → RESUME → 역방향 복제 활성화`<br>| 실행 명령과 판단 기준이 문서화되어 그대로 수행 가능 |
 
 ### 2-1. Dev RDS 준비
 
