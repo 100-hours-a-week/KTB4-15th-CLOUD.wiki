@@ -2,7 +2,7 @@
 
 - [1. V1 인프라 import](#1-v1-인프라-import)
   - [1-1. 최종 파일 구조](#1-1-최종-파일-구조)
-  - [1-2. 최종 전환 방안](#1-2-최종-전환-방안)
+  - [1-2. Secret 관리](#1-2-secret-관리)
 - [2. V1 Dev 서버 구축](#2-v1-dev-서버-구축)
   - [2-1. 구성](#2-1-구성)
   - [2-2. 서버 파일과 설정](#2-2-서버-파일과-설정)
@@ -16,9 +16,17 @@
     - [5. RDS Postgres 생성](#5-rds-postgres-생성)
     - [6. Crawler 기반 구성](#6-crawler-기반-구성)
     - [7. V2 애플리케이션 Task Definition](#7-v2-애플리케이션-task-definition)
-    - [8. ECS Service 생성](#8-ecs-service-생성코드)
+    - [8. ECS Service 생성](#8-ecs-service-생성코드-완료-생성-보류)
     - [9. CI/CD 설정 (V2 미구축)](#9-cicd-설정-v2-미구축)
-    - [10. SQS 구성 (미구축)](#10-sqs-구성-미구축)
+    - [10. SQS 구성](#10-sqs-구성)
+    - [11. V2 dev ECS 런타임 설정 및 CloudWatch Logs 구성](#11-v2-dev-ecs-런타임-설정-및-cloudwatch-logs-구성완료)
+    - [12. V2 ALB 배포 전제 정비](#12-v2-alb-배포-전제-정비완료)
+    - [13. Task Definition 최초 등록](#13-task-definition-최초-등록완료)
+    - [14. ECS Service 및 Task 활성화](#14-ecs-service-및-task-활성화완료)
+    - [15. 런타임 검증](#15-런타임-검증완료)
+    - [16. 테스트 도메인 연결 및 E2E 확인](#16-테스트-도메인-연결-및-e2e-확인)
+    - [17. 최종 컷오버](#17-최종-컷오버)
+    - [18. Crawler 후속 작업](#18-crawler-후속-작업)
   - [작업 상황](#작업-상황)
 
 ---
@@ -79,7 +87,7 @@ KTB4-15th-CLOUD/
 │   │       ├── ecr/                     # dev ECR: nextjs, spring, fastapi, crawler (V1·V2 공용)
 │   │       ├── parameter-store/         # dev MySQL String 설정
 │   │       ├── s3/                      # dev 이미지 버킷
-│   │       ├── database/  ecs/          # Placeholder (.gitkeep)
+│   │       ├── database/                # Placeholder (.gitkeep)
 │   │       ├── v1/
 │   │       │   ├── network/             # dev VPC 10.30.0.0/16, App/DB SG
 │   │       │   ├── database/            # dev MySQL RDS
@@ -97,7 +105,10 @@ KTB4-15th-CLOUD/
 │   │           ├── iam/                 # Task Execution/Task/Scheduler Role
 │   │           ├── database/            # PostgreSQL RDS + Parameter Store
 │   │           ├── crawler/             # EventBridge Scheduler
-│   │           └── task-definitions/    # Task Definition 기본 JSON (Terraform 대상 아님)
+│   │           ├── logging/             # V2 CloudWatch Log Group
+│   │           ├── sqs/                 # 메인 Queue·DLQ·CloudWatch Alarm
+│   │           ├── cicd-deploy-policy/  # V2 ECS 배포 권한
+│   │           └── task-definitions/    # Task Definition 기본 정의
 │   │
 │   └── modules/
 │       ├── rds-mysql/                   # prod·dev V1 MySQL
@@ -150,13 +161,99 @@ KTB4-15th-CLOUD/
 
 5. **V2 코드 분리**
 
-    dev V2 코드는 `dev/v2/`에만 두고 루트 연결은 `dev-v2.tf`에서 한다. V1 파일과 충돌하지 않게 하기 위함이다. `prod/v2`, `dev/database`, `dev/ecs`, `modules/network`는 아직 비어 있다.
+    dev V2 코드는 `dev/v2/`에만 두고 루트 연결은 `dev-v2.tf`에서 한다. V1 파일과 충돌하지 않게 하기 위함이다. `prod/v2`, `dev/database`, `modules/network`는 아직 비어 있다.
 
 6. **순환 참조 회피용 분리**
 
     `cicd-deploy-policy`는 배포 정책에 EC2 ARN이 필요하고, EC2는 `iam`의 인스턴스 프로파일이 있어야 만들어지므로 `iam`과 별도 폴더로 둔다.
 
-### 1-2. 최종 전환 방안
+### 1-2. Secret 관리
+
+#### 1. 문제 상황
+
+현재 운영 환경에서는 일반 설정값(String) 7개와 민감정보(SecureString) 12개를 AWS Systems Manager Parameter Store에서 관리하고 있다.
+
+- 일반 설정값(`String`): 7개
+- 민감정보(`SecureString`): 12개
+
+일반 설정값은 Terraform 코드와 State에 저장되어도 문제가 크지 않지만, `SecureString`을 Terraform으로 관리하면 다음 문제가 발생할 수 있다.
+
+1. **Terraform은 Parameter Store의 값 입력을 요구한다.**
+    
+    `aws_ssm_parameter` 리소스를 생성하려면 `value`가 필요하다. 따라서 Parameter Store에서는 이름과 설명 같은 “보관 공간”만 Terraform으로 만들고, 실제 값은 콘솔에서 별도로 입력하는 방식이 어렵다.
+    
+2. **민감정보가 Terraform State에 남을 수 있다.**
+    
+    비밀번호와 API Key를 Terraform 코드에 직접 작성하지 않더라도 Terraform이 값을 읽으면 State에 저장될 가능성이 있다.
+    
+    State를 S3에서 안전하게 관리하더라도 민감정보가 State에 들어가는 것 자체가 보안 범위와 접근 권한을 불필요하게 넓힌다.
+    
+3. **`ignore_changes`도 완전한 해결책이 되지는 못한다.**
+    
+    다음과 같이 임시 값을 넣고 실제 값 변경을 무시하는 방법도 있다.
+    
+    ```
+    resource "aws_ssm_parameter" "example" {
+      name  = "/lookddak/prod/example"
+      type  = "SecureString"
+      value = "CHANGE_ME"
+    
+      lifecycle {
+        ignore_changes = [value]
+      }
+    }
+    ```
+    
+    하지만 이 방식에는 다음 위험이 있다.
+    
+    - 처음 생성될 때 `CHANGE_ME`가 실제 값으로 등록된다.
+    - Terraform이 실제 값을 조회하면서 State에 저장할 수 있다.
+    - 실수로 리소스를 재생성하면 임시 값으로 덮어쓸 수 있다.
+    - 실제 값의 변경 여부를 Terraform이 관리하거나 검증하지 못한다.
+    
+    따라서 민감정보 관리 방식으로는 사용하지 않기로 한다.
+    
+
+#### 2. 해결 방안
+
+장기적으로는 민감정보를 Secrets Manager로 이전하는 것이 적절하지만, V1 Import 단계에서 바로 이전하면 운영 방식이 함께 변경된다. Secrets Manager로 이전하려면 다음 항목을 함께 변경해야 한다.
+
+- `load-parameters.sh`
+- EC2 IAM 권한
+- Lambda IAM 권한과 조회 코드
+- 애플리케이션 환경변수 생성 과정
+- 장애 복구 및 배포 절차
+- 운영 서버에 있는 실제 스크립트
+- 롤백 절차
+
+이를 V1 Import와 동시에 진행하면 인프라 기준선 등록과 운영 애플리케이션 동작 변경이 하나의 작업에 섞인다. 배포 실패 또는 Secret 조회 실패가 발생하면 원인이 Import인지 Secret 전환인지 구분하기 어려워진다.
+
+따라서 **V1 Import와 V1/V2 무중단 마이그레이션 기간에는 기존 운영 방식을 유지**한다. 민감하지 않은 String 7개는 Terraform으로 관리한다. 민감정보(`SecureString`) 12개는 terraform으로 Import 하지 않고 Parameter Store Console에서 수동 관리한다.
+
+| 관리 대상 | 현재 관리 방법 |
+| --- | --- |
+| 비민감 `String` 7개 | Terraform + Parameter Store |
+| 민감 `SecureString` 12개 | Parameter Store Console |
+| 실제 민감값 | Terraform 코드·State에 저장하지 않음 |
+| EC2의 Parameter 조회 권한 | IAM + Terraform |
+| Lambda의 Discord Parameter 조회 권한 | IAM + Terraform |
+| V1 운영 스크립트 | `scripts/v1`에 기준본 보관, 서버 반영은 수동 |
+
+#### 3. 마이그레이션 기간의 운영 방식
+
+V1과 V2가 동시에 동작하는 동안에는 기존 Parameter Store 값을 유지한다.
+
+필요한 경우 V2 애플리케이션도 마이그레이션 기간에는 기존 `SecureString`을 읽도록 구성한다. 이를 통해 V2 장애 시 V1으로 다시 트래픽을 돌릴 수 있도록 한다.
+
+이 기간에는 다음 작업을 하지 않는다.
+
+- 기존 SecureString 삭제
+- Secret 이름 변경
+- V1 `load-parameters.sh`의 Secrets Manager 전환
+- Terraform을 통한 실제 Secret 값 관리
+- 검증되지 않은 Secret 자동 Rotation 적용
+
+#### 4. 최종 전환 방안
 
 V1/V2 무중단 마이그레이션과 V2 안정화가 완료된 후 다음 구조로 변경한다.
 
@@ -254,7 +351,7 @@ VPC
 - 루트 모듈 연결은 기존 `main.tf`를 수정하지 않고 `infra/environments/dev-v2.tf`에서 처리
 - 기존 V1 Dev VPC `10.30.0.0/16`와 DB subnet을 재사용
 - Dev는 운영과 같은 구성 요소·네트워크 경로·Task 크기를 사용 — 평상시 Task 수만 서비스별 1개로 축소
-- MySQL은 V1 dev MySQL(`lookddak-dev-mysql`)을 V2 Spring도 함께 사용 (MySQL Green은 Terraform으로 생성하지 않음)
+- V2 Spring은 V2 Dev MySQL(`lookddak-dev-v2-mysql`)을 사용한다. 해당 MySQL Green 생성 과정은 현재 Terraform 관리 범위에서 제외한다.
 - V1 EC2 → PostgreSQL RDS 연결도 지금은 허용하지 않는다. 마이그레이션 단계에서 별도 SG 변경으로 연다
 - 평상시 개발 중에는 V2 PostgreSQL 쓰기를 허용한다. 리허설 시작 전에 데이터를 초기화하고 쓰기 주체를 통제
 - SQS는 Spring이 VTON 작업을 발행하고 FastAPI가 소비하기 위한 큐
@@ -324,7 +421,7 @@ Next.js:
   └─ 8080 → Spring (SSR, Service Connect)
 
 Spring:
-  ├─ 3306 → 기존 Dev MySQL (lookddak-dev-db-sg에 Spring 허용 규칙 추가)
+  ├─ 3306 → V2 Dev MySQL (해당 DB 보안 그룹에 Spring 허용 규칙 추가)
   ├─ 8000 → FastAPI
   └─ 443 → AWS API (SQS 등)
 
@@ -349,7 +446,7 @@ PostgreSQL RDS:
 - Container Insights 활성화
 - ECS Task Execution Role
 - 서비스별 Task Role
-- ~~CloudWatch Log Group~~ → 현재 코드에 없음 (로그 구성 미구축, 아래 작업 상황 참고)
+- CloudWatch Log Group 및 로그 전송 권한 구성(세부 내용은 11번 참고)
 
 Role
 
@@ -357,8 +454,8 @@ Role
 | --- | --- | --- |
 | Execution Role | `lookddak-dev-v2-task-execution` | ECR pull (`lookddak-*` 저장소 패턴), `/lookddak/dev/*` Parameter 조회, SSM 경유 KMS decrypt |
 | Next.js Task Role | `lookddak-dev-v2-nextjs-task` | 기본적으로 AWS 권한 없음. 서버 측 S3 접근이 확인될 때만 추가 |
-| Spring Task Role | `lookddak-dev-v2-spring-task` | Dev S3 읽기·쓰기, (예정) VTON SQS `SendMessage` |
-| FastAPI Task Role | `lookddak-dev-v2-fastapi-task` | Dev S3 읽기·쓰기, (예정) SQS Receive/Delete/ChangeVisibility/GetQueueAttributes |
+| Spring Task Role | `lookddak-dev-v2-spring-task` | Dev S3 읽기·쓰기, 필요한 SQS 발행·소비 권한(10번 참고), ECS Exec용 `ssmmessages` 권한 |
+| FastAPI Task Role | `lookddak-dev-v2-fastapi-task` | Dev S3 읽기·쓰기, 필요한 SQS 발행·소비 권한(10번 참고) |
 | Crawler Task Role | `lookddak-dev-v2-crawler-task` | AWS 권한 없음. PostgreSQL 접속은 네트워크와 DB 계정으로 제어 |
 | Crawler Scheduler Role | `lookddak-dev-v2-crawler-scheduler` | Crawler Task에 대한 `ecs:RunTask`, Task/Execution Role에 대한 `iam:PassRole` |
 
@@ -368,22 +465,27 @@ Role
 
 - Internet-facing ALB `lookddak-dev-v2-alb` (Public 2a/2c)
 - HTTP 80 Listener → HTTPS Redirect (301)
-- HTTPS 443 Listener (기본 응답 404)
-- ACM 인증서 `dev.lookddak.com` (Route 53 DNS 검증)
+- HTTPS 443 Listener
+- ACM 인증서 및 Route 53 DNS 검증
 - V2 Next.js Target Group `lookddak-dev-v2-nextjs-tg` (ip, 3000)
 - V2 Spring Target Group `lookddak-dev-v2-spring-tg` (ip, 8080)
 - CDN 제외
-- Target 미등록 (ECS Service 생성 전)
+- FastAPI는 외부 ALB에 연결하지 않고 Service Connect로만 접근
 
 ```yaml
-Domain: dev.lookddak.com
+V2 Test Domain: v2-dev.lookddak.com
 
 Listener Rule (HTTPS 443):
-  priority 10: /v2/api, /v2/api/*  → V2 Spring Target Group : 8080
-  priority 20: /v2,     /v2/*      → V2 Next.js Target Group : 3000
-  그 외 경로                        → HTTP 404
+  priority 10: /api, /api/*  → V2 Spring Target Group : 8080
+  default: 그 외 경로         → V2 Next.js Target Group : 3000
+
+V1 Domain:
+  dev.lookddak.com → V1 Dev EC2 유지
 ```
 
+- `/v2` URL prefix는 사용하지 않는다.
+- V2 검증 완료 전까지 `dev.lookddak.com`은 V1을 유지한다.
+- 최종 헬스 체크와 테스트 도메인 정비 내용은 12번에서 다룬다.
 
 #### 5. RDS Postgres 생성
 
@@ -616,6 +718,8 @@ Port / Health check / Logging / Environment / Secrets: 미구성
 6. Scheduler 활성화 전 수동 RunTask 검증
 7. 검증 완료 후 Schedule을 `ENABLED`로 변경
 
+> 이 단계에서는 Crawler 로그·환경변수·시크릿을 제외했으며, 이후 11번 런타임 구성에서 보완했다.
+
 #### 7. V2 애플리케이션 Task Definition
 
 | Task | CPU | Memory | Port (이름) | 실행 형태 |
@@ -659,6 +763,8 @@ Terraform 관리:
 현재:
   Task Definition 기본 JSON만 준비 (AWS 등록 안 됨, Terraform apply 대상 아님)
 ```
+
+> 위 내용은 최초 등록 전 상태를 설명한다. 실제 최초 Revision 등록 결과는 13번에서 다룬다.
 
 #### 8. ECS Service 생성(코드 완료, 생성 보류)
 
@@ -704,6 +810,8 @@ FastAPI
 | Spring | 1 | 5 | CPU 60% | 120초 | 300초 |
 | FastAPI | 1 | 5 | CPU 70%, Memory 70% | 300초 | 300초 |
 
+> 위 내용은 `create_services=false` 상태에서 인프라 코드를 먼저 준비한 단계다. 실제 Service 및 Task 활성화 결과는 14번에서 다룬다.
+
 #### 9. CI/CD 설정 (V2 미구축)
 
 - V1 dev CD는 완료 (2-3 참고). V2 CI/CD는 아래 순서로 별도 구성한다.
@@ -711,56 +819,388 @@ FastAPI
 - 필요 권한: `ecs:RegisterTaskDefinition`, `ecs:UpdateService`, `ecs:DescribeServices`, Task/Execution Role에 대한 `iam:PassRole` (dev CD Role 또는 V2 전용 Role)
 - Crawler 레포 CI/CD Role (dev ECR `lookddak-dev-crawler` push) 별도 구성
 
-#### 10. SQS 구성 (미구축)
+#### 10. SQS 구성
 
-**VTON SQS**
+| 용도 | 권장 실제 큐 이름 | 설정 |
+| --- | --- | --- |
+| BE → AI 요청 | `lookddak-dev-v2-be-fitting-request` | Visibility 120초, 보관 4일 |
+| 요청 DLQ | `lookddak-dev-v2-be-fitting-request-dlq` | 보관 14일 |
+| AI 내부 후처리 | `lookddak-dev-v2-ai-fitting-response` | Visibility 300초, 보관 4일 |
+| 후처리 DLQ | `lookddak-dev-v2-ai-fitting-response-dlq` | 보관 14일 |
+| AI → BE 결과 | `lookddak-dev-v2-be-fitting-response` | Visibility 60초, 보관 4일 |
+| 결과 DLQ | `lookddak-dev-v2-be-fitting-response-dlq` | 보관 14일 |
+- Queue type: Standard
+- `maxReceiveCount = 3`
+- `receive_wait_time_seconds = 20`
+    - Long Polling으로 빈 조회 요청과 비용을 줄임
+- `delay_seconds = 0`
+- 메시지 최대 크기: `256 KiB`
+    - 실제 이미지나 Base64를 넣지 않고 ID, S3 Key, 상태 정보만 전달
+- 암호화: `SSE-SQS`
+    - `sqs_managed_sse_enabled = true`
+    - 별도 KMS 키와 복호화 권한이 필요 없어 dev에 적합
+- 각 DLQ의 Redrive Allow Policy는 대응하는 메인 큐 하나만 허용
+- TLS가 아닌 요청을 거부하는 Queue Policy 적용
+- 태그:
+    - `Environment = dev`
+    - `Version = v2`
+    - `Component = sqs`
+    - `Service = fitting`
 
-```yaml
-lookddak-dev-v2-vton-queue
-lookddak-dev-v2-vton-dlq
+**구현 방식**
+
+```sql
+infra/environments/dev/v2/sqs/
+├── main.tf
+├── alarms.tf
+├── variables.tf
+└── outputs.tf
 ```
 
-```yaml
-Spring:
-  역할: VTON 작업 생성
-  동작: SQS SendMessage
+- `main.tf`
+    - 메인 큐 3개와 DLQ 3개 생성
+    - 메인 큐와 DLQ 연결
+    - Redrive Policy 및 Redrive Allow Policy 설정
+    - 암호화 및 TLS Queue Policy 설정
+- `alarms.tf`
+    - 메인 큐 지연 알람 3개 생성
+    - DLQ 메시지 발생 알람 3개 생성
+- `outputs.tf`
+    - 각 Queue URL과 ARN 출력
+    - IAM과 ECS Task Definition에서 사용할 수 있도록 제공
 
-FastAPI:
-  역할: VTON 작업 처리
-  동작:
-    - ReceiveMessage
-    - DeleteMessage
-    - ChangeMessageVisibility
-    - GetQueueAttributes
+루트 `dev-v2.tf`에서 SQS 모듈을 호출하고, 생성된 Queue ARN을 V2 IAM 모듈에 전달한다.
+
+**메시지 처리 방식**
+
+별도의 Worker ECS Service는 생성하지 않는다.
+
+기존 Spring/FastAPI 애플리케이션이 실행될 때 코드에 구현된 SQS Consumer도 함께 실행되는 구조를 사용한다.
+
+```
+Spring ECS Service
+├── 기존 HTTP API 처리
+├── be-fitting-request 메시지 발행
+└── be-fitting-response 메시지 수신 및 처리
+
+FastAPI ECS Service
+├── 기존 HTTP/Webhook API 처리
+├── be-fitting-request 메시지 수신 및 처리
+├── ai-fitting-response 메시지 발행 및 처리
+└── be-fitting-response 메시지 발행
 ```
 
-- Server-side encryption 활성
-- Visibility Timeout은 최대 VTON 처리 시간보다 길게 설정
-- DLQ 연결
-- `maxReceiveCount` 설정
-- Message Retention 설정
-- Spring에는 Send 권한만 부여
-- FastAPI에는 Consume 권한만 부여
+따라서 기존 Spring/FastAPI ECS Service와 Task Definition을 그대로 사용하며, 새로운 Worker용 ECS Service와 Task Definition은 생성하지 않는다
+
+**IAM 권한 설계**
+
+SQS 권한은 ECS Task Execution Role이 아니라 **각 애플리케이션 Task Role**에 부여한다. Execution Role은 ECS 에이전트가 이미지와 시크릿을 준비할 때 사용하고, 애플리케이션이 SQS API를 호출할 때는 Task Role을 사용한다.
+
+- spring(lookddak-dev-v2-spring-task)
+    
+    
+    | 큐 | 권한 |
+    | --- | --- |
+    | `be-fitting-request` | `sqs:SendMessage` |
+    | `be-fitting-response` | `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` |
+- fastapi(lookddak-dev-v2-fastapi-task)
+    
+    
+    | 큐 | 권한 |
+    | --- | --- |
+    | `be-fitting-request` | `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` |
+    | `ai-fitting-response` | `sqs:SendMessage`, `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` |
+    | `be-fitting-response` | `sqs:SendMessage` |
+
+권한은 `Resource = "*"`로 열지 않고 각 큐의 ARN으로 제한한다.
+
+Queue URL을 환경변수로 직접 전달하기 때문에 `sqs:GetQueueUrl`은 기본 권한에 포함하지 않는다. 사용 중인 라이브러리가 큐 속성 조회를 요구하는 경우에만 `sqs:GetQueueAttributes`를 추가한다.
+
+애플리케이션 Task Role에는 DLQ 조회, 삭제 및 Redrive 권한을 부여하지 않는다.
+
+**ECS 환경 변수**
+
+Queue URL은 민감정보가 아니므로 Parameter Store가 아닌 ECS Task Definition의 일반 환경변수로 전달한다.
+**Spring**
+
+```sql
+BE_FITTING_REQUEST_QUEUE_URL
+BE_FITTING_RESPONSE_QUEUE_URL
+AWS_REGION=ap-northeast-2
+```
+
+**FastAPI**
+
+```sql
+BE_FITTING_REQUEST_QUEUE_URL
+AI_FITTING_RESPONSE_QUEUE_URL
+BE_FITTING_RESPONSE_QUEUE_URL
+AWS_REGION=ap-northeast-2
+```
+
+AWS Access Key와 Secret Key는 환경변수로 전달하지 않는다. Spring과 FastAPI는 ECS Task Role이 제공하는 임시 자격 증명을 사용한다.
+
+**CloudWatch 모니터링**
+
+- 메인 queue 지연 알람
+    
+    
+    | 큐 | 알람 조건 |
+    | --- | --- |
+    | `be-fitting-request` | 가장 오래된 메시지가 180초를 초과한 상태가 2회 연속 발생 |
+    | `ai-fitting-response` | 가장 오래된 메시지가 600초를 초과한 상태가 2회 연속 발생 |
+    | `be-fitting-response` | 가장 오래된 메시지가 120초를 초과한 상태가 2회 연속 발생 |
+
+공통 설정:
+
+- Metric: `ApproximateAgeOfOldestMessage`
+- Period: 1분
+- Statistic: `Maximum`
+- Missing data: 정상으로 처리
+
+- DLQ 알람
+    
+    각 DLQ에 메시지가 1개 이상 존재하면 알람을 발생시킨다.
+    
+    - Metric: `ApproximateNumberOfMessagesVisible`
+    - Period: 1분
+    - 평가 횟수: 1회
+    - Missing data: 정상으로 처리
+
+알람 이름은 `lookddak-` 접두사로 생성하여 기존 알림 파이프라인을 사용한다.
+
+```sql
+CloudWatch Alarm
+→ 기존 EventBridge 규칙
+→ lookddak-alert-queue
+→ Discord 알림 Lambda
+→ Discord
+```
+
+DLQ 운영 방식
+
+메시지가 동일한 메인 큐에서 3회 처리되지 못하면 대응하는 DLQ로 이동한다.
+
+```sql
+처리 실패 3회
+→ DLQ 이동
+→ CloudWatch 알람
+→ Discord 알림
+→ 인프라 운영자가 원인 확인
+```
+
+DLQ 메시지는 자동으로 재처리하지 않는다.
+원인을 수정하고 중복 처리 가능성을 확인한 후, 기존 AWS 운영 권한을 가진 인프라 담당자가 원래 메인 큐로 수동 Redrive한다.
 
 ### 작업 상황
 
-| 영역 | 상태 | 실제 상태 |
+| 영역 | 상태 | 설명 |
 | --- | --- | --- |
-| V2 Network/NAT/Subnet | 완료 | Private App 2개, Public 2c, NAT 1개 |
-| V2 Security Group | 완료 | ALB·Next.js·Spring·FastAPI·Crawler·PostgreSQL, dev MySQL SG에 V2 Spring 허용 |
-| ECS Cluster | 완료 | `lookddak-dev-v2`, Container Insights |
-| IAM Runtime Role | 완료 | Execution/Next.js/Spring/FastAPI/Crawler/Scheduler Role |
-| ALB/Target Group | 완료 | ALB 활성, Next.js/Spring TG 생성, Target 미등록 |
-| ACM/Listener | 완료 | HTTP→HTTPS, `/v2/api*` → Spring, `/v2*` → Next.js |
-| DNS | 대기중 | `dev.lookddak.com`이 V1 dev EC2를 가리켜 V2 경로 미도달 |
-| PostgreSQL RDS | 완료 | PostgreSQL 16.15, Multi-AZ, 암호화, 백업 7일 |
-| ECR | 완료 | `dev/ecr`: nextjs·spring·fastapi·crawler (V1·V2 공용) |
-| Crawler 기반 | 부분 완료 | Scheduler 생성·비활성화, Task Definition 미등록 |
-| Service Connect | 부분 완료 | Namespace 생성, 실제 Endpoint 없음 |
-| ECS Service | 코드만 완료 | `create_services=false`, 실제 Service/Task 0개 |
-| Task Definition | 대기중 | AWS 미등록 |
-| PostgreSQL 내부 초기 구성 | 미완료 | SecureString 값 등록, App/Migration Role 생성, pgvector 확장 활성화 |
-| V2 CI/CD | 미구축 | V1 dev CD 완료, V2 배포 단계·권한 추가 필요 |
-| SQS | 미구축 | |
-| 로그 (V2) | 미구축 | V2 로그 그룹·awslogs 미구성 (V1 dev는 CloudWatch 로그 수집 완료) |
-| PLG | 미구축 | |
+| VPC·Subnet·NAT·보안 그룹 | 완료 | ECS가 실행될 네트워크 준비 완료 |
+| ECS Cluster | 완료 | `lookddak-dev-v2`, Container Insights 활성화 |
+| ECS Task Definition | 완료 | Next.js·Spring·FastAPI 최초 Revision 등록 완료, Crawler 제외 |
+| ECS Service | 완료 | Next.js·Spring·FastAPI Service 활성화 |
+| 실행 중인 ECS Task | 완료 | Next.js·Spring·FastAPI Task 실행 및 안정성 확인 |
+| ALB·HTTPS 인증서·Target Group | 완료 | `v2-dev.lookddak.com`, Next.js·Spring Target Healthy |
+| Service Connect | 완료 | Spring 컨테이너에서 `http://fastapi:8000` 실제 호출 확인 |
+| PostgreSQL·MySQL | 런타임 연결 확인 | Spring의 V2 MySQL 연결과 FastAPI의 PostgreSQL 연결 확인 |
+| S3·ECR | 부분 완료 | 앱 저장소에는 이미지가 있지만 Crawler 저장소는 비어 있음 |
+| SQS·DLQ·알람·IAM | 완료 | 6개 큐와 6개 알람이 AWS에 실제 생성됨 |
+| SQS 애플리케이션 흐름 | 대기중 | Producer/Consumer 코드와 관련 이미지가 준비된 뒤 전체 메시지 흐름 검증 필요 |
+| Crawler Scheduler | 부분 완료 | 스케줄은 비활성화 상태이며 이미지·Task Definition 등록 및 수동 RunTask 검증 필요 |
+| CloudWatch 앱 로그 | 완료 | V2 Log Group, `awslogs`, 로그 스트림 및 애플리케이션 로그 확인 |
+| V2 CI/CD | 미구축 | 앱 빌드부터 ECS 재배포까지 자동화가 없음 |
+| Route 53 | 테스트 도메인 완료 | `v2-dev.lookddak.com`은 V2 ALB, `dev.lookddak.com`은 V1 EC2 유지 |
+| PLG 모니터링 | 미구축 | Prometheus·Loki·Grafana 미구축 |
+
+#### 11. V2 dev ECS 런타임 설정 및 CloudWatch Logs 구성(완료)
+
+1. **CloudWatch Log Group 생성**
+    - V2 전용 로그 그룹을 생성
+        
+        ```sql
+        /lookddak/dev/v2/nextjs
+        /lookddak/dev/v2/spring
+        /lookddak/dev/v2/fastapi
+        /lookddak/dev/v2/crawler
+        ```
+        
+        *보관 기간 14일
+        
+
+2. **Task Execution Role에 로그 전송 권한 추가**
+    
+    ```sql
+    logs:CreateLogStream
+    logs:PutLogEvents
+    ```
+    
+    권한 대상은 전체 Log Group이 아니라 위 V2 Log Group ARN으로 제한
+    
+
+3. **기존 Task Definition JSON에 로그 설정 추가**
+    
+    ```json
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "/lookddak/dev/v2/spring",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "ecs"
+      }
+    }
+    ```
+    
+
+4. **Spring 런타임 설정 보완**
+    
+    일반 환경변수:
+    
+    ```
+    SPRING_PROFILES_ACTIVE
+    AWS_REGION
+    S3_BUCKET_NAME
+    AI_SERVER_URL
+    BE_FITTING_REQUEST_QUEUE_URL
+    BE_FITTING_RESPONSE_QUEUE_URL
+    TZ
+    ```
+    
+    Parameter Store에서 주입할 값:
+    
+    ```
+    DB_URL
+    DB_USERNAME
+    DB_PASSWORD
+    JWT_SECRET
+    AI_INTERNAL_API_KEY
+    SENTRY_DSN
+    ```
+    
+    Spring에서 FastAPI를 호출하는 주소는 외부 주소가 아니라 Service Connect 내부 주소를 사용
+    
+    ```
+    http://fastapi:8000
+    ```
+    
+5. **FastAPI 런타임 설정 보완**
+    
+    일반 환경변수:
+    
+    ```
+    AWS_REGION
+    S3_BUCKET_NAME
+    BE_FITTING_REQUEST_QUEUE_URL
+    AI_FITTING_RESPONSE_QUEUE_URL
+    BE_FITTING_RESPONSE_QUEUE_URL
+    TZ
+    ```
+    
+    Parameter Store에서 주입할 값:
+    
+    ```
+    DATABASE_URL 또는 PostgreSQL 개별 연결 정보
+    CHECKPOINT_DSN
+    INTERNAL_API_KEY
+    OPENAI_API_KEY
+    RUNWARE 관련 API KEY
+    BODY_IMAGE_VALIDATION_URL
+    BODY_IMAGE_VALIDATION_PROXY_KEY
+    BODY_IMAGE_VALIDATION_PROXY_SECRET
+    BODY_IMAGE_VALIDATION_API_KEY
+    ```
+    
+    네 개의 BODY IMAGE 값은 앞서 구성한 공유 Parameter Store 경로를 그대로 사용 
+    
+    비밀번호와 API Key는 Task Definition의 일반 `environment`에 넣지 않고 반드시 `secrets`로 연결
+    
+6. **Next.js 런타임 설정 보완**
+    - 서버 런타임 환경변수만 Task Definition에 추가
+    - `NEXT_PUBLIC_*` 값은 향후 애플리케이션 CI/CD가 빌드 시 주입하도록 구분
+    - `/v2` base path를 사용하지 않도록 확인
+    - CloudWatch Logs 설정 추가
+
+7. **Crawler Task Definition 보완**
+    - CloudWatch Logs 설정
+    - DB 연결 환경변수와 시크릿
+    - AWS Region·S3 등 공통 설정
+    - Task Role·Execution Role 연결
+
+#### 12. V2 ALB 배포 전제 정비(완료)
+
+- Spring Target Group 헬스 체크를 `/actuator/health`로 설정
+- Next.js Target Group은 우선 `/`로 헬스 체크
+
+- `v2-dev.lookddak.com`을 V2 ALB에 연결
+- `/api/*`는 Spring, 나머지는 Next.js로 전달
+- FastAPI는 외부 ALB에 연결하지 않고 Service Connect로만 접근
+
+- `/v2` URL prefix는 사용하지 않음
+- V2 검증 완료 전까지 `dev.lookddak.com`은 V1 유지
+
+#### 13. Task Definition 최초 등록(완료)
+
+- Next.js, Spring, FastAPI의 사용할 ECR 이미지 digest 확인
+- 기존 JSON의 placeholder를 실제 digest로 치환
+- `aws ecs register-task-definition`으로 최초 revision 등록
+- Crawler는 제외
+
+#### 14. ECS Service 및 Task 활성화(완료)
+
+- 등록된 Task Definition ARN 입력
+- `create_services = true`
+- 로컬 `terraform plan`
+- PR 병합 후 기존 Terraform GitHub Actions로 적용
+
+ECS Service 모듈은 Task Definition 변경을 Terraform이 계속 덮어쓰지 않도록 `ignore_changes`가 설정되어 있다. 따라서 이후 애플리케이션 CD가 새 Revision으로 서비스를 업데이트해도 충돌하지 않는다.
+
+- Terraform에서 Spring Service의 ECS Exec 활성화
+- Spring Task Role에 다음 `ssmmessages` 권한 추가
+    - `CreateControlChannel`
+    - `CreateDataChannel`
+    - `OpenControlChannel`
+    - `OpenDataChannel`
+- 적용 후 Spring Task 새로 배포
+
+#### 15. 런타임 검증(완료)
+
+- ECS Task가 재시작 없이 유지되는지
+- ALB Target이 Healthy인지
+- CloudWatch에 로그 스트림이 생성되는지
+- Spring/FastAPI DB 연결 여부
+- Service Connect 내부 통신
+- S3 및 SQS IAM 권한
+
+애플리케이션에 SQS Producer/Consumer 코드가 아직 반영되지 않았다면 큐 자체와 IAM까지만 검증할 수 있다. 전체 메시지 흐름 검증은 관련 이미지가 나온 뒤 진행한다.
+
+#### 16. 테스트 도메인 연결 및 E2E 확인
+
+- `v2-dev.lookddak.com`으로 V2 테스트
+- 프론트 → Spring → FastAPI → DB 흐름 확인
+
+V2 dev 인프라 구성을 완료했다. SQS 애플리케이션 메시지 흐름을 제외한 인프라 항목을 검증했다.
+
+테스트 도메인 `https://v2-dev.lookddak.com`에서 프론트 로그인 화면이 표시되는 것을 확인했다.
+
+현재 확인된 항목
+
+- Next.js, Spring, FastAPI ECS Service 실행
+- Next.js와 Spring ALB Target Healthy
+- CloudWatch Logs 스트림 생성 및 애플리케이션 로그 확인
+- Spring의 V2 MySQL 연결 확인
+- FastAPI의 PostgreSQL 연결 확인
+- Spring 컨테이너에서 `http://fastapi:8000` 호출 성공
+    - FastAPI가 HTTP 404 응답을 반환해 Service Connect를 통한 실제 통신을 확인 완료
+    - `/` 경로가 FastAPI의 유효 API가 아니라서 404가 나온 것이며, 통신 오류는 아님
+- Spring/FastAPI Task Role의 S3·SQS 권한을 정책 및 IAM 시뮬레이션으로 확인
+
+따라서 인프라와 서비스 간 기본 연결은 확인됐다. 실제 기능 E2E 및 SQS 메시지 흐름 검증은 관련 애플리케이션 코드가 준비된 뒤 진행한다. CI/CD 구성은 별도 담당 범위로 제외했다.
+
+#### 17. 최종 컷오버
+
+- 검증 완료 후 `dev.lookddak.com`을 V1 EC2에서 V2 ALB로 전환
+- 문제 발생 시 V1로 되돌릴 절차 준비
+
+#### 18. Crawler 후속 작업
+
+- 실제 이미지와 Task Definition 실행 명령이 준비된 후 Scheduler 및 RunTask 검증
