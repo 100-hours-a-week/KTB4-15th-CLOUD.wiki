@@ -26,7 +26,7 @@
 
 ## [5. DB 무중단 마이그레이션 동작과정_mysql](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/V1-MySQL-%EB%AC%B4%EC%A4%91%EB%8B%A8-%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98-%EB%8F%99%EC%9E%91-%EA%B3%BC%EC%A0%95)
 
-## [6. DB 무중단 마이그레이션 리허설 결과 및 최종 운영 환경 마이그레이션 계획_postgres]()
+## [6. DB 무중단 마이그레이션 리허설 결과 및 최종 운영 환경 마이그레이션 계획_postgres](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV2%5D-PostgreSQL-DB-%EB%AC%B4%EC%A4%91%EB%8B%A8-%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98-%EB%A6%AC%ED%97%88%EC%84%A4-%EC%88%98%ED%96%89-%EA%B2%B0%EA%B3%BC-%EB%B0%8F-%EC%B5%9C%EC%A2%85-%EC%9A%B4%EC%98%81-%ED%99%98%EA%B2%BD-%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98-%EA%B3%84%ED%9A%8D)
 
 ## [7. Terraform 기반 V2 운영서버 구축]()
 
