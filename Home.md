@@ -30,5 +30,5 @@
 
 ## [7. Terraform 기반 V2 운영서버 구축]()
 
-## [8. 운영 환경 DB 무중단 마이그레이션_postgres]()
+## [8. 운영 환경 DB 무중단 마이그레이션_postgres](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV2%5D-Postgres-%EC%9A%B4%EC%98%81%ED%99%98%EA%B2%BD-DB-%EB%AC%B4%EC%A4%91%EB%8B%A8-%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98-%EC%88%98%ED%96%89-%EA%B2%B0%EA%B3%BC)
 
