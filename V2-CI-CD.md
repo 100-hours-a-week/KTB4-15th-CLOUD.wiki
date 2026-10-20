@@ -10,8 +10,8 @@
 | 항목 | 결정 |
 |---|---|
 | Task Definition 설정 | **Terraform이 템플릿(JSON)을 만든다.** Role·SSM·SQS·로그·CPU/메모리는 모두 Terraform output 참조 |
-| Task Definition revision | **CI가 등록한다.** 템플릿 + 이번 빌드의 이미지 digest |
-| 이미지 지정 | digest만 사용. 태그 덮어쓰기 없음 (ECR `IMMUTABLE` 유지) |
+| Task Definition revision | CI가 등록한다. 템플릿 + 이번 빌드의 이미지 digest |
+| 이미지 지정 | digest만 사용. 태그 덮어쓰기 없음 |
 | 배포 도구 | 앱 레포 GitHub Actions |
 | ECS Service | Terraform 관리, `ignore_changes = [task_definition, desired_count]` |
 
@@ -31,9 +31,9 @@
 
 ---
 
-## 3. Terraform 변경
+## 2. Terraform 변경
 
-### 3-1. 템플릿 저장소: S3
+### 2-1. 템플릿 저장소: S3
 
 | 후보 | 판단 |
 |---|---|
@@ -52,7 +52,7 @@ Bucket policy: TLS 강제
 접근:          dev deploy Role은 dev/v2/<자기 서비스>.json 읽기만
 ```
 
-### 3-3. Circuit Breaker 설정
+### 3. Circuit Breaker 설정
 
 ```hcl
 deployment_circuit_breaker {
