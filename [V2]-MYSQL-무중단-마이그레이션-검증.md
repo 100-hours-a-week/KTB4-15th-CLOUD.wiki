@@ -218,16 +218,16 @@ mysql> SELECT id, click_count FROM product WHERE id = 1;
 </ul>
 
 
-<img width="1920" height="720" alt="Image" src="https://github.com/user-attachments/assets/719d2793-4067-42c0-8edf-0a9e5db1fb73" />
+<img width="800" height="500" alt="Image" src="https://github.com/user-attachments/assets/719d2793-4067-42c0-8edf-0a9e5db1fb73" />
 
 
 초별 쿼리를 실행한 DB. 파랑(구 DB) → 주황(신 DB), 겹치는 초 없음
 
-<img width="1920" height="720" alt="Image" src="https://github.com/user-attachments/assets/512dc1d2-35e1-4466-83fa-aab8474f282d" />
+<img width="800" height="500" alt="Image" src="https://github.com/user-attachments/assets/512dc1d2-35e1-4466-83fa-aab8474f282d" />
 
 컷오버 ±2초를 100ms 단위로 확대. 0.963초 공백 뒤 신 DB에서 몰려 실행
 
-<img width="1920" height="720" alt="Image" src="https://github.com/user-attachments/assets/f1a7541c-3d6d-485b-bc29-3f1e72348898" />
+<img width="800" height="500" alt="Image" src="https://github.com/user-attachments/assets/f1a7541c-3d6d-485b-bc29-3f1e72348898" />
 
 쿼리별 소요 시간. 공백 직후 신 DB에서 1초 가까이 걸린 10건 = 대기했던 쿼리
 
@@ -270,7 +270,7 @@ mysql> SELECT id, click_count FROM product WHERE id = 1;
 <li>컷오버 경계: binlog의 server_id가 구 DB(2122607239) → 신 DB(358390045)로 바뀌는 지점이 <code>mysql-bin-changelog.000502</code> Pos 3631과 4436 사이 한 곳뿐이다</li>
 </ul>
 
-<img width="1920" height="832" alt="Image" src="https://github.com/user-attachments/assets/0fa05f10-460b-4c52-9b99-fe0f6d395e63" />
+<img width="800" height="500" alt="Image" src="https://github.com/user-attachments/assets/0fa05f10-460b-4c52-9b99-fe0f6d395e63" />
 
 쓰기 종류마다 왼쪽(쿼리 로그)과 오른쪽(binlog) 막대의 높이·색 구간이 같다
 
@@ -399,7 +399,7 @@ HTTP 실패 | 0 / 7,240 (setup 포함)
 Spring 로그 에러 | 0건
 
 
-<img width="1920" height="800" alt="Image" src="https://github.com/user-attachments/assets/0cd08568-10b1-4846-9c6f-18cd698f95fa" />
+<img width="800" height="500" alt="Image" src="https://github.com/user-attachments/assets/0cd08568-10b1-4846-9c6f-18cd698f95fa" />
 
 3분 동안 응답 시간. 시작 직후 튐(1,887ms)은 VU 30개 첫 로그인 워밍업, 컷오버 튐은 1,180ms
 
