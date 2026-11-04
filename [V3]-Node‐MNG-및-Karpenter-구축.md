@@ -545,16 +545,8 @@ System Node에 `CriticalAddonsOnly=true:NoSchedule` Taint를 설정하면, 이 T
 
 `NoSchedule`은 기존 Pod를 퇴거시키지 않는다. 다만 Toleration 없는 Pod가 재시작되면 System Node에 다시 배치되지 못하므로, 필요한 구성요소를 먼저 준비하고 Taint를 나중에 적용한다.
 
-| 추천 순서 | 남은 작업 | 쉽게 설명하면 | 지금 할 수 있는 범위 |
-| --- | --- | --- | --- |
-| 1 | **Metrics Server 구축** | Node·Pod가 CPU와 메모리를 얼마나 사용하는지 Kubernetes에 알려주는 도구 | 설치하고 `kubectl top nodes/pods`로 사용량 확인 |
-| 2 | **모니터링 연결** | 장애가 나거나 자원이 부족할 때 원인을 볼 수 있게 만드는 작업 | Alloy·kube-state-metrics를 설치하고 기존 모니터링 EC2로 플랫폼 지표·로그·Event 전달 |
-| 3 | **Secret 전달 기반 구축** | 비밀번호·API Key를 Git에 넣지 않고 Pod에 전달하는 통로 구축 | Secrets Store CSI Driver·AWS Provider 설치. 실제 앱 Secret 연결은 워크로드 배포 때 진행 |
-| 4 | **사용자 접근 권한 정리** | 개발자가 상태와 로그는 확인하되, 운영 설정을 직접 바꾸지 못하도록 제한 | EKS Access Entry·RBAC와 Argo CD 사용자 권한 구성 |
-| 5 | **배포 자동화 마무리** | 앱 이미지를 빌드하면 GitOps 저장소까지 자동으로 연결하는 작업 | 이미지 Digest 갱신 PR·prod 승격 Workflow 작성, Argo CD 장애 알림 구성 |
-| 6 | **KEDA·운영 검증 준비** | 자동 확장과 비용 절감 기능을 준비하고, 실제로 동작하는지 확인 | KEDA 설치와 Karpenter 검증 절차 준비. 실제 확장 기준·시간표는 적용 전에 별도 확인 |
 
-## 1. Metrics Server 구축
+## 8. Metrics Server 구축
 ```yaml
 System Managed Node Group
 ├─ System Node A
