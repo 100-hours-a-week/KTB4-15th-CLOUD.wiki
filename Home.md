@@ -43,4 +43,4 @@
 
 ## [1. GitOps 저장소 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-GitOps-%EC%A0%80%EC%9E%A5%EC%86%8C-%EA%B5%AC%EC%B6%95)
 
-## [2. Node: MNG 및 Karpenter 구축]()
+## [2. Node: MNG 및 Karpenter 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Node%E2%80%90MNG-%EB%B0%8F-Karpenter-%EA%B5%AC%EC%B6%95)
