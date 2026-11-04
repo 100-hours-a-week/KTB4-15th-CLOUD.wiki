@@ -40,3 +40,7 @@
 ## [11. 최종 V2 서버 아키텍처](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV2%5D-%EC%B5%9C%EC%A2%85-V2-%EC%84%9C%EB%B2%84-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98(1026-%EA%B8%B0%EC%A4%80))
 
 # 개발_V3
+
+## [1. GitOps 저장소 구축]()
+
+## [2. Node: MNG 및 Karpenter 구축]()
