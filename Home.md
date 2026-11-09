@@ -44,3 +44,5 @@
 ## [1. GitOps 저장소 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-GitOps-%EC%A0%80%EC%9E%A5%EC%86%8C-%EA%B5%AC%EC%B6%95)
 
 ## [2. Node: MNG 및 Karpenter 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Node%E2%80%90MNG-%EB%B0%8F-Karpenter-%EA%B5%AC%EC%B6%95)
+
+## [3. EKS 기반 V3 플랫폼 구축 및 운영 체계 정비](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-EKS-%EA%B8%B0%EB%B0%98-V3-%ED%94%8C%EB%9E%AB%ED%8F%BC-%EA%B5%AC%EC%B6%95-%EB%B0%8F-%EC%9A%B4%EC%98%81-%EC%B2%B4%EA%B3%84-%EC%A0%95%EB%B9%84)
