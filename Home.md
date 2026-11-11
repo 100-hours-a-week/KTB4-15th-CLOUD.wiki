@@ -52,3 +52,5 @@
 ## [5. 모니터링 및 Redis 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Monitoring,-Redis-%EA%B5%AC%EC%B6%95)
 
 ## [6. Circuit Breaker](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Circuit-Breaker)
+
+## [7. V3 아키텍처](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5Bv3%5D-K8s-%EA%B8%B0%EB%B0%98-%EC%84%9C%EB%B2%84-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98)
