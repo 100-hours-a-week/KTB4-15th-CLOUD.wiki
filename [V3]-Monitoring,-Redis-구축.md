@@ -83,5 +83,30 @@ S3 | lookddak-{env}-v3-{loki,tempo}-<계정>-<리전>: SSE-S3, 퍼블릭 차단,
 모니터링 상태 | job별 up, TSDB·PVC, 모니터링 Pod 자원, db-log-tailer
 로그 | Gateway 액세스 로그(상태 코드·경로 Top 10), RDS 쿼리·에러·슬로우, Redis 명령 처리량·SLOWLOG, 앱 에러, Kube API·Warning 이벤트, Hubble drop·ztunnel 오류
 
+<h1>V3 Redis 구축</h1>
+<h3>1. 용도</h3>
+<ul>
+<li>chat-api 채팅 SSE의 Snapshot·Pub/Sub (Pod 간 스트림 공유·재접속 복구)</li>
+</ul>
+<h3>2. 구성</h3>
 
-<!-- notionvc: c6b351a7-8da9-45dc-ace9-4f2da3340461 -->
+항목 | 값 | 이유
+-- | -- | --
+형태 | Redis Cluster 마스터 3 · 레플리카 3 (v7.2.17) | 노드 1대 장애 시 레플리카 승격
+운영 | OT-CONTAINER-KIT redis-operator 0.27.0 | 클러스터 구성·장애 재합류 자동화
+영속화 | 없음 (AOF·RDB·PV 없음) | 데이터가 일시적(채팅 생성 중 상태), 유실돼도 DB로 복구
+노드 | 전용 NodePool redis (c7g.medium × 3, On-Demand, 2a·2c 분산) | 앱 부하와 분리, Karpenter 통합으로 Redis가 옮겨지지 않게
+배치 | 노드마다 마스터 1·레플리카 1, AZ 분산 | 노드·AZ 장애 시 같은 샤드의 마스터·레플리카 동시 손실 방지
+접근 통제 | Cilium 정책 + Istio mTLS STRICT + Istio 인가(신원 기반) | 허용: Redis 자신, chat-api, 메트릭 수집기, Grafana Data Source
+
+<h3>3. 접근 통제</h3>
+<p>비밀번호 없음 (default 사용자). Operator가 K8s Secret만 지원하고 팀 정책이 Secret 미생성이라 신원 기반 3겹으로 통제</p>
+
+겹 | 내용
+-- | --
+Cilium | 기본 차단, 허용: 같은 NS, chat-api, alloy-cluster, grafana → 15008(HBONE), kubelet probe, DNS·kube-apiserver
+mTLS STRICT | 메시 밖 평문 접속 거부
+Istio 인가 | 같은 NS → 6379·16379, chat-api → 6379, alloy-cluster → 6379(지표), grafana → 6379(읽기 전용)
+
+
+<!-- notionvc: db3c6e98-0c24-4347-ad18-e20aab9b9430 -->
