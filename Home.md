@@ -50,3 +50,5 @@
 ## [4. 운영 EKS Cluster 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-%EC%9A%B4%EC%98%81%EC%9A%A9-EKS-Cluster-%EA%B5%AC%EC%B6%95)
 
 ## [5. 모니터링 및 Redis 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Monitoring,-Redis-%EA%B5%AC%EC%B6%95)
+
+## [6. Circuit Breaker](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Circuit-Breaker)
