@@ -48,3 +48,5 @@
 ## [3. EKS 기반 V3 플랫폼 구축 및 운영 체계 정비](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-EKS-%EA%B8%B0%EB%B0%98-V3-%ED%94%8C%EB%9E%AB%ED%8F%BC-%EA%B5%AC%EC%B6%95-%EB%B0%8F-%EC%9A%B4%EC%98%81-%EC%B2%B4%EA%B3%84-%EC%A0%95%EB%B9%84)
 
 ## [4. 운영 EKS Cluster 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-%EC%9A%B4%EC%98%81%EC%9A%A9-EKS-Cluster-%EA%B5%AC%EC%B6%95)
+
+## [5. 모니터링 및 Redis 구축](https://github.com/100-hours-a-week/KTB4-15th-CLOUD/wiki/%5BV3%5D-Monitoring,-Redis-%EA%B5%AC%EC%B6%95)
