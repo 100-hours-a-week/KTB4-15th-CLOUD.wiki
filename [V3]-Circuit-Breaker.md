@@ -53,7 +53,7 @@ body-image는 502·503·504만 | 앱이 Modal 실패를 이 코드로 응답 (�
 
 <h2>6. 장애 시험 계획</h2>
 
-# | 주입 | 기대
+. | 주입 | 기대
 -- | -- | --
 1 | body-image-validator Pod 1개 종료 중 검증 요청 | 그 Pod만 30s 퇴출, 오류 거의 없음
 2 | Modal 차단 (body-image-validator egress 정책에서 Modal 임시 제거) | 502~504 3회 → 전체 퇴출 → 즉시 503 → 해제 후 30s 내 정상
